@@ -38,22 +38,26 @@ L = 5*(2*pi/k_sd1);
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 if ~exist('spun-up-qg-field-128.nc','file')
-    wvt_qg = WVTransformHydrostatic([L, L, Lz],[128, 128, Nz], N2=N2,latitude=lat);
+    Nz = WVStratification.verticalResolutionForHorizontalResolution(L,Lz,Nxy/2,N2=N2,latitude=lat);
+    wvt_qg = WVTransformHydrostatic([L, L, Lz],[Nxy/2, Nxy/2, Nz], N2=N2,latitude=lat);
+
+    % standard damping
+    wvt_qg.addForcing(WVBottomFrictionQuadratic(wvt_qg,Cd=1e-3));
+    wvt_qg.addForcing(WVAdaptiveDamping(wvt_qg));
 
     % First barolinic mode plus a barotropic mode so that the bottom velocity
     % is zero.
     u0 = 0.10;
     wvt_qg.setGeostrophicModes(k=0,l=5,j=1,phi=0,u=u0);
     wvt_qg.setGeostrophicModes(k=0,l=5,j=0,phi=0,u=max(max(wvt_qg.u(:,:,1))));
-    A0Force = wvt_qg.A0;
-    wvt_qg.removeAll();
+    force = WVFixedAmplitudeForcing(wvt_qg,name="geostrophic-mean-flow");
+    force.setGeostrophicForcingCoefficients(wvt_qg.A0);
+    wvt_qg.addForcing(force);
 
     % Now add some noise
     wvt_qg.addRandomFlow('geostrophic',uvMax=0.005);
 
-    nlFlux = WVNonlinearFluxQGForced(wvt_qg,uv_damp=0.20,r=1/(200*86400));
-    nlFlux.setGeostrophicForcingCoefficients(A0Force,tau0=50*86400);
-    model = WVModel(wvt_qg,nonlinearFlux=nlFlux);
+    model = WVModel(wvt_qg);
     model.integrateToTime(2000*86400);
 
     wvt_qg.writeToFile('spun-up-qg-field-128.nc');
@@ -65,7 +69,6 @@ end
 if ~exist('spun-up-qg-field-256.nc','file')
     wvt_qg = wvt_qg.waveVortexTransformWithResolution([256 256 Nz]);
     model = WVModel(wvt_qg);
-    model.setupIntegrator(relTolerance=1e-3);
     model.integrateToTime(wvt_qg.t + 50*86400);
 
     wvt_qg.writeToFile('spun-up-qg-field-256.nc');
@@ -82,6 +85,7 @@ figure, plot(wvt_qg.kRadial,sum(Ekj,1)), xlog, ylog, xlabel('k'), ylabel('energy
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
 wvt = WVTransformHydrostatic([L, L, Lz],[Nxy, Nxy, Nz], N2=N2,latitude=lat);
+wvt.addForcing(WVAdaptiveDamping(wvt));
 
 outputVar = WVVariableAnnotation('ssh_w',{'x','y'},'m', 'sea-surface height, wave component');
 wvt.addOperation(WVOperation('ssh_w', outputVar,@(wvt) wvt.p_w(:,:,end)/(wvt.rho0*wvt.g)));
@@ -230,13 +234,13 @@ wvt.summarizeEnergyContent;
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 %
-%% Build flux
+%% Build forcing
 %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-nlFlux = WVNonlinearFluxForced(wvt,uv_damp=wvt.uvMax,r=1/(200*86400));
-nlFlux.setWaveForcingCoefficients(ApTide + ApIO,AmTide + AmIO,tauP=10*86400,tauM=10*86400);
-% nlFlux.setWaveForcingCoefficients(ApTide + ApIO,AmTide + AmIO);
+force = WVFixedAmplitudeForcing(wvt,name="wave-forcing");
+force.setWaveForcingCoefficients(ApTide + ApIO,AmTide + AmIO);
+wvt.addForcing(force);
 
 [energyFrequency,omegaVector] = wvt.convertFromWavenumberToFrequency;
 figure, plot(omegaVector/wvt.f,squeeze(sum(energyFrequency,1))), xlog, ylog
@@ -248,7 +252,7 @@ figure, pcolor(wvt.ssh.'), shading interp
 %
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
-model = WVModel(wvt,nonlinearFlux=nlFlux);
+model = WVModel(wvt);
 
 % See how things look
 Ekj = wvt.transformToRadialWavenumber( wvt.Apm_TE_factor .* (abs(wvt.Ap).^2 + abs(wvt.Am).^2));
