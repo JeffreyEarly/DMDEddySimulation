@@ -39,20 +39,20 @@ L = 5*(2*pi/k_sd1);
 
 if ~exist('spun-up-qg-field-128.nc','file')
     Nz = WVStratification.verticalResolutionForHorizontalResolution(L,Lz,Nxy/2,N2=N2,latitude=lat);
-    wvt_qg = WVTransformHydrostatic([L, L, Lz],[Nxy/2, Nxy/2, Nz], N2=N2,latitude=lat);
-
-    % standard damping
-    wvt_qg.addForcing(WVBottomFrictionQuadratic(wvt_qg,Cd=1e-3));
-    wvt_qg.addForcing(WVAdaptiveDamping(wvt_qg));
+    wvt_qg = WVTransformStratifiedQG([L, L, Lz],[Nxy/2, Nxy/2, Nz], N2=N2,latitude=lat);
 
     % First barolinic mode plus a barotropic mode so that the bottom velocity
     % is zero.
-    u0 = 0.10;
+    u0 = .0065;
     wvt_qg.setGeostrophicModes(k=0,l=5,j=1,phi=0,u=u0);
     wvt_qg.setGeostrophicModes(k=0,l=5,j=0,phi=0,u=max(max(wvt_qg.u(:,:,1))));
     force = WVFixedAmplitudeForcing(wvt_qg,name="geostrophic-mean-flow");
     force.setGeostrophicForcingCoefficients(wvt_qg.A0);
     wvt_qg.addForcing(force);
+
+    wvt_qg.addForcing(WVBottomFrictionQuadratic(wvt_qg,Cd=1e-3));
+    wvt_qg.addForcing(WVAdaptiveDamping(wvt_qg));
+    wvt_qg.addForcing(WVVerticalDiffusivity(wvt_qg,shouldForceMeanDensityAnomaly=false,kappa_z=1e-5));
 
     % Now add some noise
     wvt_qg.addRandomFlow('geostrophic',uvMax=0.005);
